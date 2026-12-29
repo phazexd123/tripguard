@@ -111,7 +111,6 @@ st.markdown(
     color: #b7dfd0 !important;
   }
 
-  /* Restore Material icon font for sidebar collapse/expand controls */
   [data-testid="stSidebarCollapseButton"] {
     overflow: hidden;
     max-width: 2.5rem;
@@ -433,15 +432,22 @@ def load_tabnet(path: str | Path):
         return None, f"Missing {path_str}"
     try:
         with zipfile.ZipFile(path_str) as zf:
-            params = json.loads(zf.read("model_params.json").decode("utf-8"))
             names = set(zf.namelist())
-        clf = TabNetClassifier(**params.get("init_params", {}))
-        if {"model_params.json", "network.pt"}.issubset(names):
-            try:
-                clf.load_model(path_str)
-                return clf, None
-            except Exception:
-                pass
+            if "model_params.json" not in names or "network.pt" not in names:
+                return None, f"Invalid TabNet zip contents: {sorted(names)}"
+            params = json.loads(zf.read("model_params.json").decode("utf-8"))
+
+        init_params = dict(params.get("init_params", {}))
+        init_params["device_name"] = "cpu"
+        clf = TabNetClassifier(**init_params)
+
+        errors = []
+        try:
+            clf.load_model(path_str)
+            return clf, None
+        except Exception as e:
+            errors.append(f"direct: {e}")
+
         with zipfile.ZipFile(path_str) as zf, tempfile.TemporaryDirectory() as td:
             bundle = os.path.join(td, "tabnet.zip")
             with zipfile.ZipFile(bundle, "w") as out:
@@ -449,9 +455,18 @@ def load_tabnet(path: str | Path):
                 out.writestr("network.pt", zf.read("network.pt"))
             try:
                 clf.load_model(bundle)
-            except Exception:
-                clf.load_model(os.path.join(td, "tabnet"))
-        return clf, None
+                return clf, None
+            except Exception as e:
+                errors.append(f"bundle: {e}")
+
+            prefix = os.path.join(td, "tabnet")
+            try:
+                clf.load_model(prefix)
+                return clf, None
+            except Exception as e:
+                errors.append(f"prefix: {e}")
+
+        return None, " | ".join(errors)
     except Exception as e:
         return None, str(e)
 
@@ -492,24 +507,30 @@ def build_features(row: dict, num_cols: list, cat_cols: list, options: dict, sca
     cats = []
     for col in cat_cols:
         val = row[col]
-        if encoders and col in encoders:
+        if encoders and col in encoders and hasattr(encoders[col], "classes_"):
             le = encoders[col]
+            classes = list(le.classes_)
             s = str(val)
-            code = int(le.transform([s])[0]) if s in le.classes_ else len(le.classes_)
+            if s in classes:
+                code = int(le.transform([s])[0])
+            elif "Other" in classes:
+                code = int(le.transform(["Other"])[0])
+            elif "Unknown" in classes:
+                code = int(le.transform(["Unknown"])[0])
+            else:
+                code = 0
+            max_idx = max(0, len(classes) - 1)
+            code = int(np.clip(code, 0, max_idx))
         elif country_key and col == country_key:
             code = int(val)
         else:
             opts = options.get(col, [])
-            code = opts.index(val) if val in opts else len(opts)
+            code = opts.index(val) if val in opts else 0
         cats.append(float(code))
 
     cat_arr = np.array([cats], dtype=np.float32)
-    if encoders and cat_cols:
-        for i, col in enumerate(cat_cols):
-            if col in encoders and hasattr(encoders[col], "classes_"):
-                max_idx = max(0, len(encoders[col].classes_) - 1)
-                cat_arr[0, i] = float(np.clip(cat_arr[0, i], 0, max_idx))
-    return np.hstack([nums, cat_arr]).astype(np.float32)
+    X = np.hstack([nums, cat_arr]).astype(np.float32)
+    return np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def predict_probs(X: np.ndarray, tabnet, mlp, mode: str, threshold: float):
@@ -517,12 +538,17 @@ def predict_probs(X: np.ndarray, tabnet, mlp, mode: str, threshold: float):
     errors = []
     if tabnet is not None:
         try:
-            scores["TabNet"] = float(tabnet.predict_proba(X)[:, 1][0])
+            proba = np.asarray(tabnet.predict_proba(X), dtype=np.float64)
+            if proba.ndim == 2 and proba.shape[1] >= 2:
+                scores["TabNet"] = float(np.clip(proba[0, 1], 0.0, 1.0))
+            else:
+                scores["TabNet"] = float(np.clip(proba.reshape(-1)[0], 0.0, 1.0))
         except Exception as e:
             errors.append(f"TabNet: {e}")
     if mlp is not None:
         try:
-            scores["MLP"] = float(mlp.predict(X, verbose=0).reshape(-1)[0])
+            pred_arr = np.asarray(mlp.predict(X, verbose=0), dtype=np.float64).reshape(-1)
+            scores["MLP"] = float(np.clip(pred_arr[0], 0.0, 1.0))
         except Exception as e:
             errors.append(f"MLP: {e}")
     if errors:
@@ -532,8 +558,11 @@ def predict_probs(X: np.ndarray, tabnet, mlp, mode: str, threshold: float):
 
     if mode == "Ensemble" and len(scores) > 1:
         prob = float(np.mean(list(scores.values())))
+    elif mode in scores:
+        prob = float(scores[mode])
     else:
-        prob = scores.get(mode, float(np.mean(list(scores.values()))))
+        st.caption(f"Requested mode `{mode}` unavailable; falling back to available model(s).")
+        prob = float(np.mean(list(scores.values())))
     return prob, int(prob >= threshold), scores
 
 
@@ -584,6 +613,7 @@ st.markdown(
 # ---------------------------------------------------------------------------
 # Top KPI Cards (Emerald / Cyan / Amber)
 # ---------------------------------------------------------------------------
+cancel_loaded_count = int(c_tab is not None) + int(c_mlp is not None)
 delay_loaded_count = int(d_tab is not None) + int(d_mlp is not None)
 if delay_loaded_count == 2:
     delay_status_label = "READY"
@@ -648,6 +678,13 @@ with left_col:
     tab_cancel, tab_delay = st.tabs(["Cancellation Risk", "Delay Risk"])
 
     with tab_cancel:
+        if cancel_loaded_count < 2:
+            c_errs = [e for e in (c_tab_err, c_mlp_err, c_scaler_err, c_enc_err) if e]
+            st.caption(
+                f"Cancellation models loaded: {cancel_loaded_count}/2"
+                + (f" — {' | '.join(c_errs)}" if c_errs else "")
+            )
+
         with st.form("cancel_form"):
             cols = st.columns(3)
             row = {}
@@ -687,7 +724,7 @@ with left_col:
                 m1.metric("Prediction", "Canceled (1)" if pred else "Not Canceled (0)")
                 m2.metric("Probability", f"{prob:.2%}")
                 st.dataframe(
-                    pd.DataFrame([{"Model": k, "Probability": round(v, 4)} for k, v in scores.items()]),
+                    pd.DataFrame([{"Model": k, "Probability": f"{v:.6f}"} for k, v in scores.items()]),
                     use_container_width=True,
                 )
 
@@ -732,7 +769,7 @@ with left_col:
                 m2.metric("Delay Probability", f"{prob:.2%}")
                 m3.metric("Est. Delay Delta", f"+{est_min:.0f} min")
                 st.dataframe(
-                    pd.DataFrame([{"Model": k, "Probability": round(v, 4)} for k, v in scores.items()]),
+                    pd.DataFrame([{"Model": k, "Probability": f"{v:.6f}"} for k, v in scores.items()]),
                     use_container_width=True,
                 )
 
@@ -745,6 +782,8 @@ with right_col:
             <div class="tg-panel-title">SYS_PREFS // RUNTIME</div>
             <div><b>Mode:</b> {model_mode}</div>
             <div><b>Threshold:</b> {threshold:.2f}</div>
+            <div><b>Cancel Models:</b> {cancel_loaded_count}/2</div>
+            <div><b>Delay Models:</b> {delay_loaded_count}/2</div>
             <div><b>Delay Source:</b> {src_label}</div>
             <div><b>Rows Used:</b> {rows_used}</div>
             <div><b>Raw CSV Present:</b> {HOTEL_CSV_PATH.exists()}</div>
@@ -753,16 +792,17 @@ with right_col:
         unsafe_allow_html=True,
     )
 
-    with st.expander("Artifact Diagnostics", expanded=False):
-        diag = [
-            {"artifact": "keras_runtime", "ok": KERAS_LOAD_MODEL is not None, "error": KERAS_IMPORT_ERROR or KERAS_BACKEND},
-            {"artifact": "cancel_mlp", "ok": c_mlp is not None, "error": c_mlp_err or "-"},
-            {"artifact": "cancel_tabnet", "ok": c_tab is not None, "error": c_tab_err or "-"},
-            {"artifact": "cancel_scaler", "ok": c_scaler is not None, "error": c_scaler_err or "-"},
-            {"artifact": "cancel_encoders", "ok": c_enc is not None, "error": c_enc_err or "-"},
-            {"artifact": "delay_mlp", "ok": d_mlp is not None, "error": d_mlp_err or "-"},
-            {"artifact": "delay_tabnet", "ok": d_tab is not None, "error": d_tab_err or "-"},
-            {"artifact": "delay_scaler", "ok": d_scaler is not None, "error": d_scaler_err or "-"},
-            {"artifact": "delay_encoders", "ok": d_enc is not None, "error": d_enc_err or "-"},
-        ]
+    diag = [
+        {"artifact": "keras_runtime", "ok": KERAS_LOAD_MODEL is not None, "error": KERAS_IMPORT_ERROR or KERAS_BACKEND},
+        {"artifact": "cancel_mlp", "ok": c_mlp is not None, "error": c_mlp_err or "-"},
+        {"artifact": "cancel_tabnet", "ok": c_tab is not None, "error": c_tab_err or "-"},
+        {"artifact": "cancel_scaler", "ok": c_scaler is not None, "error": c_scaler_err or "-"},
+        {"artifact": "cancel_encoders", "ok": c_enc is not None, "error": c_enc_err or "-"},
+        {"artifact": "delay_mlp", "ok": d_mlp is not None, "error": d_mlp_err or "-"},
+        {"artifact": "delay_tabnet", "ok": d_tab is not None, "error": d_tab_err or "-"},
+        {"artifact": "delay_scaler", "ok": d_scaler is not None, "error": d_scaler_err or "-"},
+        {"artifact": "delay_encoders", "ok": d_enc is not None, "error": d_enc_err or "-"},
+    ]
+    any_diag_fail = any(not item["ok"] for item in diag)
+    with st.expander("Artifact Diagnostics", expanded=any_diag_fail):
         st.dataframe(pd.DataFrame(diag), use_container_width=True, hide_index=True)
