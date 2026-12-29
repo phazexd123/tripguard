@@ -1,0 +1,3 @@
+model,data_source,auc,accuracy,precision,recall,f1,tn,fp,fn,tp
+delay_mlp,hotel_bookings_proxy:data\raw\hotel_bookings.csv,0.8810775750517598,0.817,0.9873217115689382,0.6771739130434783,0.8033526756931012,2216,24,891,1869
+delay_tabnet,hotel_bookings_proxy:data\raw\hotel_bookings.csv,0.8845591517857142,0.8174,0.9935863174772849,0.6735507246376812,0.8028503562945368,2228,12,901,1859

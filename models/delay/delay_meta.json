@@ -1,0 +1,47 @@
+{
+  "data_source": "hotel_bookings_proxy:data\\raw\\hotel_bookings.csv",
+  "rows_used": 25000,
+  "num_cols": [
+    "lead_time_days",
+    "scheduled_dep_hour",
+    "day_of_week",
+    "month",
+    "distance_km",
+    "historical_route_delay_rate",
+    "taxi_congestion_index"
+  ],
+  "cat_cols": [
+    "carrier",
+    "origin",
+    "destination",
+    "weather_condition"
+  ],
+  "mlp_auc": 0.8810775750517598,
+  "mlp_acc": 0.817,
+  "tabnet_auc": 0.8845591517857142,
+  "tabnet_acc": 0.8174,
+  "metrics": {
+    "delay_mlp": {
+      "auc": 0.8810775750517598,
+      "accuracy": 0.817,
+      "precision": 0.9873217115689382,
+      "recall": 0.6771739130434783,
+      "f1": 0.8033526756931012,
+      "tn": 2216,
+      "fp": 24,
+      "fn": 891,
+      "tp": 1869
+    },
+    "delay_tabnet": {
+      "auc": 0.8845591517857142,
+      "accuracy": 0.8174,
+      "precision": 0.9935863174772849,
+      "recall": 0.6735507246376812,
+      "f1": 0.8028503562945368,
+      "tn": 2228,
+      "fp": 12,
+      "fn": 901,
+      "tp": 1859
+    }
+  }
+}

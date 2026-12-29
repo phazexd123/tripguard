@@ -1,0 +1,15 @@
+[project]
+name = "Streamlitmodul6"
+version = "0.1.0"
+description = "Default template for PDM package"
+authors = [
+    {name = "Fajar Rizky Ramadhan", email = "fajarramadhanxd@gmail.com"},
+]
+dependencies = ["streamlit>=1.68.0", "tensorflow>=2.22.0", "scikit-learn>=1.10.0", "joblib>=1.6.0"]
+requires-python = "==3.14.*"
+readme = "README.md"
+license = "MIT"
+
+
+[tool.pdm]
+distribution = false
