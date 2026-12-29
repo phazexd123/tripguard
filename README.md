@@ -41,6 +41,8 @@ On Windows, you can also run:
 | mlp | hotel_bookings_proxy:data\\raw\\hotel_bookings.csv | 0.8811 | 0.8170 | 0.9873 | 0.6772 | 0.8034 | 2216 | 24 | 891 | 1869 | 
 | tabnet | hotel_bookings_proxy:data\\raw\\hotel_bookings.csv | 0.8846 | 0.8174 | 0.9936 | 0.6736 | 0.8029 | 2228 | 12 | 901 | 1859 | 
 
+![Test Comparison](assets/test_comparison.png)
+![TabNet and MLP Confusion Matrices](assets/confusion_matrices.png)
 Best delay model by AUC: **delay_tabnet** (`0.8846`). Best delay model by F1: **delay_mlp** (`0.8034`).Limitations
 
 ## Live Demo
