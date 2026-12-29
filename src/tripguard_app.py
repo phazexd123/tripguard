@@ -9,8 +9,34 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from pytorch_tabnet.tab_model import TabNetClassifier
-from tensorflow import keras
-from tensorflow.keras import layers
+
+KERAS_LOAD_MODEL = None
+KERAS_INPUT = None
+KERAS_LAYERS = None
+KERAS_MODEL_CLS = None
+KERAS_BACKEND = "unavailable"
+KERAS_IMPORT_ERROR = None
+
+try:
+    import tf_keras as _k
+
+    KERAS_LOAD_MODEL = _k.models.load_model
+    KERAS_INPUT = _k.Input
+    KERAS_LAYERS = _k.layers
+    KERAS_MODEL_CLS = _k.Model
+    KERAS_BACKEND = "tf_keras"
+except Exception as e1:
+    try:
+        from tensorflow import keras as _k
+
+        KERAS_LOAD_MODEL = _k.models.load_model
+        KERAS_INPUT = _k.Input
+        KERAS_LAYERS = _k.layers
+        KERAS_MODEL_CLS = _k.Model
+        KERAS_BACKEND = "tensorflow.keras"
+    except Exception as e2:
+        KERAS_IMPORT_ERROR = f"tf_keras: {e1} | tf.keras: {e2}"
+
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
@@ -360,17 +386,19 @@ DELAY_OPTIONS = {
 # ---------------------------------------------------------------------------
 # Cached Artifact Loaders (zero training on startup)
 # ---------------------------------------------------------------------------
-def _mlp_fallback(input_dim: int) -> keras.Model:
-    inp = keras.Input(shape=(input_dim,))
-    x = layers.Dense(256, activation="relu")(inp)
-    x = layers.BatchNormalization()(x)
-    x = layers.Dropout(0.3)(x)
-    x = layers.Dense(128, activation="relu")(x)
-    x = layers.BatchNormalization()(x)
-    x = layers.Dropout(0.2)(x)
-    x = layers.Dense(64, activation="relu")(x)
-    out = layers.Dense(1, activation="sigmoid")(x)
-    return keras.Model(inp, out)
+def _mlp_fallback(input_dim: int):
+    if KERAS_INPUT is None or KERAS_LAYERS is None or KERAS_MODEL_CLS is None:
+        raise RuntimeError(KERAS_IMPORT_ERROR or "Keras layers unavailable")
+    inp = KERAS_INPUT(shape=(input_dim,))
+    x = KERAS_LAYERS.Dense(256, activation="relu")(inp)
+    x = KERAS_LAYERS.BatchNormalization()(x)
+    x = KERAS_LAYERS.Dropout(0.3)(x)
+    x = KERAS_LAYERS.Dense(128, activation="relu")(x)
+    x = KERAS_LAYERS.BatchNormalization()(x)
+    x = KERAS_LAYERS.Dropout(0.2)(x)
+    x = KERAS_LAYERS.Dense(64, activation="relu")(x)
+    out = KERAS_LAYERS.Dense(1, activation="sigmoid")(x)
+    return KERAS_MODEL_CLS(inp, out)
 
 
 @st.cache_resource(show_spinner=False)
@@ -378,8 +406,10 @@ def load_mlp(path: str | Path, input_dim: int):
     path_str = str(path)
     if not os.path.exists(path_str):
         return None, f"Missing {path_str}"
+    if KERAS_LOAD_MODEL is None:
+        return None, f"Keras unavailable ({KERAS_IMPORT_ERROR})"
     try:
-        return keras.models.load_model(path_str, compile=False), None
+        return KERAS_LOAD_MODEL(path_str, compile=False), None
     except Exception as primary_err:
         try:
             model = _mlp_fallback(input_dim)
@@ -725,6 +755,7 @@ with right_col:
 
     with st.expander("Artifact Diagnostics", expanded=False):
         diag = [
+            {"artifact": "keras_runtime", "ok": KERAS_LOAD_MODEL is not None, "error": KERAS_IMPORT_ERROR or KERAS_BACKEND},
             {"artifact": "cancel_mlp", "ok": c_mlp is not None, "error": c_mlp_err or "-"},
             {"artifact": "cancel_tabnet", "ok": c_tab is not None, "error": c_tab_err or "-"},
             {"artifact": "cancel_scaler", "ok": c_scaler is not None, "error": c_scaler_err or "-"},

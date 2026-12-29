@@ -5,5 +5,5 @@ scikit-learn
 joblib
 pytorch-tabnet
 torch
-tensorflow-cpu==2.19.*
-tf-keras==2.19.*
+tensorflow-cpu==2.19.0
+tf-keras==2.19.0
