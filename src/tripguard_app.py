@@ -333,6 +333,24 @@ CANCEL_DEFAULTS = {
     "required_car_parking_spaces": 0.0,
     "total_of_special_requests": 1.0,
 }
+CANCEL_HIGH_RISK = {
+    "lead_time": 365.0,
+    "arrival_date_year": 2017.0,
+    "arrival_date_week_number": 30.0,
+    "arrival_date_day_of_month": 15.0,
+    "stays_in_weekend_nights": 2.0,
+    "stays_in_week_nights": 5.0,
+    "adults": 2.0,
+    "children": 0.0,
+    "babies": 0.0,
+    "previous_cancellations": 5.0,
+    "previous_bookings_not_canceled": 0.0,
+    "booking_changes": 0.0,
+    "days_in_waiting_list": 10.0,
+    "adr": 180.0,
+    "required_car_parking_spaces": 0.0,
+    "total_of_special_requests": 0.0,
+}
 CANCEL_OPTIONS = {
     "hotel": ["City Hotel", "Resort Hotel", "Other"],
     "arrival_date_month": [
@@ -502,7 +520,9 @@ def load_json(path: str | Path) -> dict:
 def build_features(row: dict, num_cols: list, cat_cols: list, options: dict, scaler, encoders, country_key=None):
     nums = np.array([[float(row[c]) for c in num_cols]], dtype=np.float32)
     if scaler is not None:
-        nums = scaler.transform(nums).astype(np.float32)
+        expected_n = getattr(scaler, "n_features_in_", nums.shape[1])
+        if nums.shape[1] == expected_n:
+            nums = scaler.transform(nums).astype(np.float32)
 
     cats = []
     for col in cat_cols:
@@ -533,12 +553,27 @@ def build_features(row: dict, num_cols: list, cat_cols: list, options: dict, sca
     return np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
 
 
-def predict_probs(X: np.ndarray, tabnet, mlp, mode: str, threshold: float):
+def _mlp_raw_predict(mlp, X: np.ndarray) -> np.ndarray:
+    try:
+        out = mlp.predict(X, verbose=0)
+        arr = np.asarray(out, dtype=np.float64)
+        if np.any(arr != 0):
+            return arr
+    except Exception:
+        pass
+    if callable(mlp):
+        return np.asarray(mlp(X, training=False), dtype=np.float64)
+    return np.asarray(mlp.predict(X, verbose=0), dtype=np.float64)
+
+
+def predict_probs(X: np.ndarray, tabnet, mlp, mode: str, threshold: float, return_raw: bool = False):
     scores = {}
+    raw_debug = {}
     errors = []
     if tabnet is not None:
         try:
             proba = np.asarray(tabnet.predict_proba(X), dtype=np.float64)
+            raw_debug["TabNet"] = proba.tolist()
             if proba.ndim == 2 and proba.shape[1] >= 2:
                 scores["TabNet"] = float(np.clip(proba[0, 1], 0.0, 1.0))
             else:
@@ -547,14 +582,16 @@ def predict_probs(X: np.ndarray, tabnet, mlp, mode: str, threshold: float):
             errors.append(f"TabNet: {e}")
     if mlp is not None:
         try:
-            pred_arr = np.asarray(mlp.predict(X, verbose=0), dtype=np.float64).reshape(-1)
-            scores["MLP"] = float(np.clip(pred_arr[0], 0.0, 1.0))
+            pred_arr = _mlp_raw_predict(mlp, X)
+            raw_debug["MLP"] = pred_arr.tolist()
+            flat = pred_arr.reshape(-1)
+            scores["MLP"] = float(np.clip(flat[0], 0.0, 1.0))
         except Exception as e:
             errors.append(f"MLP: {e}")
     if errors:
         st.warning("Model inference warning: " + " | ".join(errors))
     if not scores:
-        return None, None, scores
+        return (None, None, scores, raw_debug) if return_raw else (None, None, scores)
 
     if mode == "Ensemble" and len(scores) > 1:
         prob = float(np.mean(list(scores.values())))
@@ -563,7 +600,8 @@ def predict_probs(X: np.ndarray, tabnet, mlp, mode: str, threshold: float):
     else:
         st.caption(f"Requested mode `{mode}` unavailable; falling back to available model(s).")
         prob = float(np.mean(list(scores.values())))
-    return prob, int(prob >= threshold), scores
+    pred = int(prob >= threshold)
+    return (prob, pred, scores, raw_debug) if return_raw else (prob, pred, scores)
 
 
 # ---------------------------------------------------------------------------
@@ -592,6 +630,7 @@ with st.sidebar:
     st.markdown("---")
     model_mode = st.selectbox("Inference Mode", ["Ensemble", "TabNet", "MLP"])
     threshold = st.slider("Decision Threshold", 0.10, 0.90, 0.50, 0.05)
+    debug_mode = st.checkbox("Show Tensor Debug", value=True)
 
 
 # ---------------------------------------------------------------------------
@@ -685,6 +724,16 @@ with left_col:
                 + (f" — {' | '.join(c_errs)}" if c_errs else "")
             )
 
+        preset_col1, preset_col2 = st.columns([1, 3])
+        with preset_col1:
+            if st.button("Load High-Risk Preset"):
+                for k, v in CANCEL_HIGH_RISK.items():
+                    st.session_state[f"cn_{k}"] = float(v)
+                st.session_state["cc_deposit_type"] = "Non Refund"
+                st.session_state["cc_market_segment"] = "Groups"
+                st.session_state["cc_customer_type"] = "Transient-Party"
+                st.rerun()
+
         with st.form("cancel_form"):
             cols = st.columns(3)
             row = {}
@@ -715,7 +764,7 @@ with left_col:
 
         if go_cancel:
             X = build_features(row, CANCEL_NUM_COLS, CANCEL_CAT_COLS, CANCEL_OPTIONS, c_scaler, c_enc, "country")
-            prob, pred, scores = predict_probs(X, c_tab, c_mlp, model_mode, threshold)
+            prob, pred, scores, raw_debug = predict_probs(X, c_tab, c_mlp, model_mode, threshold, return_raw=True)
             if prob is None:
                 errs = [e for e in (c_tab_err, c_mlp_err, c_scaler_err, c_enc_err) if e]
                 st.error("No cancellation models available. " + (" | ".join(errs) if errs else ""))
@@ -727,6 +776,19 @@ with left_col:
                     pd.DataFrame([{"Model": k, "Probability": f"{v:.6f}"} for k, v in scores.items()]),
                     use_container_width=True,
                 )
+            if debug_mode:
+                with st.expander("Debug // Cancellation Tensor & Raw Outputs", expanded=True):
+                    st.write(
+                        {
+                            "X_shape": list(X.shape),
+                            "X_min": float(X.min()),
+                            "X_max": float(X.max()),
+                            "X_mean": float(X.mean()),
+                            "scaler_n_features_in": getattr(c_scaler, "n_features_in_", None),
+                            "mlp_input_shape": str(getattr(c_mlp, "input_shape", None)),
+                            "raw_outputs": raw_debug,
+                        }
+                    )
 
     with tab_delay:
         has_delay = (d_tab is not None) or (d_mlp is not None)
