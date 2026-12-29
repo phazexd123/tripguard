@@ -51,4 +51,4 @@ Best delay model by AUC: **delay_tabnet** (`0.8846`). Best delay model by F1: **
 
 ## Live Demo
 
-https://YOUR-APP.streamlit.app
+https://tripguard.streamlit.app/
