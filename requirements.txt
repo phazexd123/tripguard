@@ -1,9 +1,9 @@
 ﻿streamlit
-numpy<2.0
+numpy<2.1
 pandas
 scikit-learn
 joblib
 pytorch-tabnet
 torch
-tensorflow==2.19.*
-keras==3.*
+tensorflow-cpu==2.19.*
+tf-keras==2.19.*
