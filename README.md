@@ -38,8 +38,8 @@ On Windows, you can also run:
 
 | Model | data_source | auc | accuracy | precision | recall | f1 | tn | fp | fn | tp | 
 | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | 
-| delay_mlp | hotel_bookings_proxy:data\\raw\\hotel_bookings.csv | 0.8811 | 0.8170 | 0.9873 | 0.6772 | 0.8034 | 2216 | 24 | 891 | 1869 | 
-| delay_tabnet | hotel_bookings_proxy:data\\raw\\hotel_bookings.csv | 0.8846 | 0.8174 | 0.9936 | 0.6736 | 0.8029 | 2228 | 12 | 901 | 1859 | 
+| mlp | hotel_bookings_proxy:data\\raw\\hotel_bookings.csv | 0.8811 | 0.8170 | 0.9873 | 0.6772 | 0.8034 | 2216 | 24 | 891 | 1869 | 
+| tabnet | hotel_bookings_proxy:data\\raw\\hotel_bookings.csv | 0.8846 | 0.8174 | 0.9936 | 0.6736 | 0.8029 | 2228 | 12 | 901 | 1859 | 
 
 Best delay model by AUC: **delay_tabnet** (`0.8846`). Best delay model by F1: **delay_mlp** (`0.8034`).Limitations
 
