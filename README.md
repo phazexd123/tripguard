@@ -44,8 +44,8 @@ On Windows, you can also run:
 ![Test Comparison](C:\Users\User\Documents\Dashboar UAP\assets\Screenshot 2026-12-29 114754.png)
 ![TabNet and MLP Confusion Matrices](C:\Users\User\Documents\Dashboar UAP\assets\Screenshot 2026-12-29 113006.png)
 
-![Test Comparison](assets/comparison model.png)
-![TabNet and MLP Confusion Matrices](assets/comparison matrix.png)
+![Comparison](assets/comparison_model.png)
+![TabNet and MLP Confusion Matrices](assets/comparison_matrix.png)
 
 Best delay model by AUC: **delay_tabnet** (`0.8846`). Best delay model by F1: **delay_mlp** (`0.8034`).Limitations
 
